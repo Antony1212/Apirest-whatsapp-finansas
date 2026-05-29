@@ -10,7 +10,8 @@ Stack: **FastAPI · PostgreSQL · OpenWA · Groq (llama-3.1-8b-instant)**
 | Herramienta | Versión mínima | Notas |
 |---|---|---|
 | Python | 3.14+ | Usar el instalador oficial de python.org |
-| PostgreSQL | 15+ | O Docker (ver paso 2) |
+| uv | cualquiera | `pip install uv` |
+| Docker | cualquiera | Para levantar PostgreSQL |
 | Node.js | 18+ | Para levantar OpenWA |
 | npm | 9+ | Incluido con Node.js |
 
@@ -26,44 +27,53 @@ WhatsApp ──► OpenWA (puerto 2785) ──► POST /webhook ──► FastAP
 ```
 
 Se necesitan levantar **3 servicios** en orden:
-1. PostgreSQL
+1. PostgreSQL (Docker)
 2. FastAPI (la API del bot)
 3. OpenWA (gateway de WhatsApp)
 
 ---
 
-## Paso 1 — Clonar y preparar el proyecto
+## Recuperación desde cero
+
+Checklist completo para levantar el sistema en una máquina nueva o tras un fallo:
+
+```
+[ ] 1. Clonar el repositorio
+[ ] 2. Levantar PostgreSQL con Docker
+[ ] 3. Crear el archivo .env
+[ ] 4. Instalar dependencias Python (uv sync)
+[ ] 5. Levantar la API
+[ ] 6. Levantar OpenWA
+[ ] 7. Conectar WhatsApp (escanear QR)
+[ ] 8. Registrar el webhook en OpenWA
+```
+
+---
+
+## Paso 1 — Clonar el repositorio
 
 ```bash
-cd "ruta/donde/quieras/el/proyecto"
-# El proyecto ya debería estar en: apirestwhatsapp/
-# Carpetas relevantes:
-#   apirestwhatsapp/api/     ← FastAPI (este README)
-#   apirestwhatsapp/OpenWA/  ← Gateway de WhatsApp
+git clone https://github.com/Antony1212/Apirest-whatsapp-finansas.git
+cd Apirest-whatsapp-finansas
 ```
 
 ---
 
 ## Paso 2 — Base de datos PostgreSQL
 
-### Opción A — Docker (recomendado)
+Desde la carpeta `api/`, levantar con Docker Compose:
 
-```powershell
-docker run -d `
-  --name whatsapp-db `
-  -e POSTGRES_USER=postgres `
-  -e POSTGRES_PASSWORD=postgres123 `
-  -e POSTGRES_DB=whatsapp `
-  -p 5433:5432 `
-  postgres:15
+```bash
+cd api
+docker compose up -d
 ```
 
-### Opción B — PostgreSQL instalado localmente
+Verificar que esté corriendo:
+```bash
+docker ps
+```
 
-1. Abrir pgAdmin o psql
-2. Crear base de datos: `whatsapp`
-3. Usuario: `postgres` / Contraseña: `postgres123`
-4. Ajustar el puerto en `.env` si es diferente (por defecto usa 5433)
+Deberías ver el contenedor `whatsapp_postgres` con estado `Up`.
 
 > Las tablas se crean automáticamente al iniciar la API por primera vez.
 
@@ -71,17 +81,19 @@ docker run -d `
 
 ## Paso 3 — Configurar variables de entorno
 
-Crear el archivo `api/.env` (en la misma carpeta que este README):
+Copiar el archivo de ejemplo y completar los valores:
+
+```bash
+cp .env.example .env
+```
+
+Editar `.env` con los valores reales:
 
 ```env
 # Gateway de WhatsApp
 OPENWA_URL=http://localhost:2785
-OPENWA_API_KEY=dev-admin-key          # Clave compartida con OpenWA (ver Paso 7)
-OPENWA_SESSION_ID=prueba-2            # Nombre de la sesión creada en OpenWA
-
-# API
-PORT=8000
-LOG_LEVEL=INFO
+OPENWA_API_KEY=tu-api-key-de-openwa
+OPENWA_SESSION_ID=nombre-de-tu-sesion
 
 # Base de datos
 DATABASE_URL=postgresql+psycopg://postgres:postgres123@localhost:5433/whatsapp
@@ -89,45 +101,45 @@ DATABASE_URL=postgresql+psycopg://postgres:postgres123@localhost:5433/whatsapp
 # IA — Groq (gratuito en groq.com)
 GROQ_API_KEY=gsk_xxxxxxxxxxxxxxxxxxxx
 
-# Seguridad — PIN de acceso para usuarios nuevos (dejar vacío para deshabilitar)
-ACCESS_PIN=151211
+# Administrador — número sin + ni espacios (ej: 51999888777)
+ADMIN_PHONE=51999888777
 
-# Zona horaria para cálculo de gastos "hoy / esta semana / este mes"
+# PIN de acceso (legado — dejar vacío, se usa sistema de invite codes)
+ACCESS_PIN=
+
+# Servidor
+PORT=8000
+LOG_LEVEL=INFO
 TIMEZONE=America/Lima
 ```
 
-> **GROQ_API_KEY**: crear cuenta gratuita en https://console.groq.com y generar una API key.
+> **GROQ_API_KEY**: crear cuenta gratuita en https://console.groq.com y generar una API key.  
+> **ADMIN_PHONE**: el número del administrador puede generar códigos de invitación para nuevos usuarios.
 
 ---
 
-## Paso 4 — Instalar dependencias Python y levantar la API
+## Paso 4 — Instalar dependencias y levantar la API
 
-```powershell
+```bash
 # Desde la carpeta api/
 cd api
 
-# Crear entorno virtual (una sola vez)
-python -m venv .venv
-
-# Activar entorno virtual
-.venv\Scripts\Activate.ps1
-
-# Instalar dependencias
-pip install -e .
+# Instalar dependencias con uv (crea el .venv automáticamente)
+uv sync
 
 # Levantar la API
-uvicorn src.infrastructure.http.server:create_app --factory --host 0.0.0.0 --port 8000 --reload
+uv run python main.py
 ```
 
-Verificar que esté funcionando abriendo en el navegador: **http://localhost:8000/docs**
+Verificar que esté funcionando: **http://localhost:8000/docs**
 
 ---
 
 ## Paso 5 — Levantar OpenWA
 
-```powershell
+```bash
 # Desde la carpeta OpenWA/
-cd OpenWA
+cd ../OpenWA
 
 # Instalar dependencias (primera vez)
 npm install
@@ -141,47 +153,55 @@ Esperar hasta ver en consola:
 Application is running on: http://localhost:2785
 ```
 
-Luego abrir el dashboard en el navegador: **http://localhost:2785**
+Luego abrir el dashboard: **http://localhost:2785**
 
 ---
 
 ## Paso 6 — Conectar WhatsApp (escanear QR)
 
-1. En el dashboard de OpenWA, ir a **Sessions**
-2. Crear una nueva sesión con el nombre `prueba-2` (debe coincidir con `OPENWA_SESSION_ID` en `.env`)
-3. Escanear el código QR con WhatsApp del teléfono del bot
+1. En el dashboard de OpenWA ir a **Sessions**
+2. Crear una nueva sesión con el nombre que pusiste en `OPENWA_SESSION_ID`
+3. Escanear el código QR con el teléfono del bot
 4. Esperar a que el estado cambie a `CONNECTED`
 
 ---
 
 ## Paso 7 — Registrar el Webhook
 
-Ejecutar este comando **una sola vez** para que OpenWA notifique a la API en cada mensaje recibido:
+Ejecutar **una sola vez** para que OpenWA notifique a la API en cada mensaje:
 
 ```powershell
+# PowerShell
 Invoke-RestMethod `
-  -Uri "http://localhost:2785/api/sessions/prueba-2/webhooks" `
+  -Uri "http://localhost:2785/api/sessions/TU_SESSION_ID/webhooks" `
   -Method POST `
-  -Headers @{ "x-api-key" = "dev-admin-key" } `
+  -Headers @{ "x-api-key" = "TU_OPENWA_API_KEY" } `
   -ContentType "application/json" `
-  -Body '{"url":"http://localhost:8000/webhook","events":["message.received"],"headers":{"X-API-Key":"dev-admin-key"}}'
+  -Body '{"url":"http://localhost:8000/webhook","events":["message.received"],"headers":{"X-API-Key":"TU_OPENWA_API_KEY"}}'
+```
+
+```bash
+# bash / Linux / VPS
+curl -X POST "http://localhost:2785/api/sessions/TU_SESSION_ID/webhooks" \
+  -H "x-api-key: TU_OPENWA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"http://localhost:8000/webhook","events":["message.received"],"headers":{"X-API-Key":"TU_OPENWA_API_KEY"}}'
 ```
 
 Verificar que quedó registrado:
-```powershell
-Invoke-RestMethod `
-  -Uri "http://localhost:2785/api/sessions/prueba-2/webhooks" `
-  -Method GET `
-  -Headers @{ "x-api-key" = "dev-admin-key" }
+```bash
+curl "http://localhost:2785/api/sessions/TU_SESSION_ID/webhooks" \
+  -H "x-api-key: TU_OPENWA_API_KEY"
 ```
 
 ---
 
 ## Verificación final
 
-Enviar un mensaje desde cualquier teléfono al número del bot. Si todo está correcto:
-- El primer mensaje solicitará el PIN de acceso
-- Tras ingresar el PIN correcto, se mostrará el mensaje de bienvenida
+Enviar un mensaje desde cualquier teléfono al número del bot:
+- **Usuario nuevo**: recibirá una solicitud de código de invitación
+- El administrador genera códigos con: `generar invitacion`
+- Tras ingresar el código correcto, se mostrará el mensaje de bienvenida
 - Escribir `ayuda` para ver todos los comandos disponibles
 
 ---
@@ -194,16 +214,23 @@ Enviar un mensaje desde cualquier teléfono al número del bot. Si todo está co
 | `gastos` / `historial` | Lista los gastos del mes |
 | `gastos hoy` / `gastos semana` | Gastos filtrados por período |
 | `resumen` | Total gastado por categoría |
-| `borrar último` | Elimina el último gasto registrado |
-| `borrar 2` | Elimina el gasto número 2 de la lista |
-| `presupuesto comida 300` | Establece límite mensual por categoría |
+| `borra mi último gasto` | Elimina el último gasto registrado |
+| `borra el gasto 2` | Elimina el gasto número 2 de la lista |
+| `mi presupuesto para comida es 300` | Establece límite mensual por categoría |
 | `presupuestos` | Ver todos los presupuestos y uso actual |
-| `presté 100 a Juan` | Registra un préstamo otorgado |
-| `me prestaron 200 Carlos` | Registra un préstamo recibido |
-| `préstamos` | Lista todos los préstamos |
+| `le presté 100 a Juan` | Registra un préstamo otorgado |
+| `Juan me prestó 200` | Registra un préstamo recibido |
+| `prestamos` | Lista todos los préstamos |
 | `Juan me pagó` | Marca como cobrado un préstamo |
-| `le pagué a Carlos` | Marca como pagado un préstamo |
+| `le pagué a Juan` | Marca como pagado un préstamo |
 | `ayuda` | Muestra todos los comandos |
+
+**Comandos del administrador:**
+
+| Comando | Descripción |
+|---|---|
+| `generar invitacion` | Genera un código de invitación de un solo uso |
+| `ver invitaciones` | Lista todos los códigos generados y su estado |
 
 ---
 
@@ -239,8 +266,11 @@ api/
 │   │       └── server.py            # App FastAPI + lifespan
 │   └── shared/
 │       └── config.py                # Variables de entorno (.env)
+├── alembic/                         # Migraciones de base de datos
+├── docker-compose.yml               # PostgreSQL en Docker
 ├── pyproject.toml
-├── .env                             # NO subir a git
+├── .env                             # NO subir a git (está en .gitignore)
+├── .env.example                     # Plantilla de variables de entorno
 └── README.md
 ```
 
@@ -255,7 +285,8 @@ api/
 | `expenses` | Gastos registrados por usuario |
 | `loans` | Préstamos otorgados y recibidos |
 | `budgets` | Límites de presupuesto por categoría |
-| `bot_states` | Estados temporales del bot (PIN pendiente, confirmaciones) |
+| `bot_states` | Estados temporales del bot (auth pendiente, confirmaciones) |
+| `invite_codes` | Códigos de invitación generados por el admin |
 
 ---
 
@@ -263,7 +294,7 @@ api/
 
 | Tarea | Frecuencia | Descripción |
 |---|---|---|
-| Resumen mensual | Día 1 de cada mes a las 08:00 | Envía resumen de gastos por WhatsApp a cada usuario |
+| Resumen mensual | Día 1 de cada mes a las 08:00 | Envía resumen del mes anterior por WhatsApp a cada usuario |
 | Limpieza de estados | Cada 6 horas | Elimina estados de bot expirados de la DB |
 
 ---
@@ -271,9 +302,23 @@ api/
 ## Seguridad
 
 - **X-API-Key**: OpenWA envía la clave configurada en `OPENWA_API_KEY` con cada webhook. La API la valida antes de procesar.
-- **PIN de acceso**: Los usuarios nuevos deben ingresar el PIN antes de poder usar el bot.
+- **Invite codes**: Los usuarios nuevos deben ingresar un código de invitación de un solo uso generado por el admin.
 - **Rate limiting**: Máximo 10 mensajes por minuto por usuario (drop silencioso si se supera).
 - **Anti-prompt injection**: Mensajes con patrones sospechosos son bloqueados antes de llegar a Groq.
+
+---
+
+## Migraciones de base de datos
+
+Las tablas se crean automáticamente al iniciar la API. Para cambios futuros en el esquema:
+
+```bash
+# Generar migración
+uv run alembic revision --autogenerate -m "descripcion del cambio"
+
+# Aplicar migración
+uv run alembic upgrade head
+```
 
 ---
 
@@ -281,7 +326,7 @@ api/
 
 **La API no conecta a PostgreSQL**
 - Verificar que el contenedor Docker esté corriendo: `docker ps`
-- Verificar que el puerto en `DATABASE_URL` coincida con el `-p` del `docker run`
+- Verificar que el puerto en `DATABASE_URL` sea `5433` (el compose mapea 5433→5432)
 
 **OpenWA no envía webhooks**
 - Verificar que el webhook esté registrado (Paso 7)
@@ -293,4 +338,8 @@ api/
 
 **Error "Invalid API key" en los logs**
 - El `X-API-Key` enviado por OpenWA no coincide con `OPENWA_API_KEY` en `.env`
-- Verificar que al registrar el webhook (Paso 7) el header `X-API-Key` tenga el mismo valor que `OPENWA_API_KEY`
+- Verificar que al registrar el webhook el header `X-API-Key` tenga el mismo valor que `OPENWA_API_KEY`
+
+**Usuario nuevo no recibe solicitud de código de invitación**
+- Verificar que `ADMIN_PHONE` esté configurado correctamente en `.env`
+- El admin debe enviar `generar invitacion` para obtener un código y compartirlo con el usuario nuevo
